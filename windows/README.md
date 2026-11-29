@@ -49,10 +49,16 @@ background refresh, menu-bar extras outside the palette (a menu-bar command open
 
 ## Install
 
-1. Download `Tinycast-windows-x64.zip` from the
-   [releases](https://github.com/ej3mpl0/tinycast/releases) page (or build it, below).
-2. Put `Tinycast.exe` wherever you like (for example `%LOCALAPPDATA%\Programs\Tinycast`) and run it.
-3. Press <kbd>Alt</kbd>+<kbd>Space</kbd>.
+From the [releases](https://github.com/ej3mpl0/tinycast/releases) page, either:
+
+- **`Tinycast-Setup-<version>.exe`** (recommended): a per-user installer, no admin rights needed.
+  It installs to `%LOCALAPPDATA%\Programs\Tinycast`, adds Tinycast to the Start menu and to
+  *Settings › Apps › Installed apps*, where it can be uninstalled (the uninstaller asks whether to
+  keep your settings and history). Running a newer setup updates in place.
+- **`Tinycast-windows-x64.zip`**: the portable exe. Put `Tinycast.exe` anywhere and run it.
+
+Then press <kbd>Alt</kbd>+<kbd>Space</kbd>. Neither is code-signed, so SmartScreen may ask:
+*More info → Run anyway*.
 
 The first run writes a commented settings file and registers Tinycast to start with Windows (turn
 that off with `launch_at_login = false`, the tray menu, or the *Toggle Launch at Login* command).
@@ -133,6 +139,7 @@ Requires Rust (stable, MSVC toolchain) and the Visual Studio C++ build tools.
 cd windows
 cargo test
 cargo build --release      # target\release\tinycast.exe
+iscc installer\tinycast.iss  # target-dist\installer\Tinycast-Setup-<version>.exe (Inno Setup 6)
 ```
 
 For development, `TINYCAST_HOME=<folder>` keeps settings, history and caches in that folder and

@@ -51,13 +51,25 @@ jobs:
           Copy-Item target/release/tinycast.exe dist/Tinycast.exe
           Copy-Item README.md dist/README.md
           Compress-Archive -Path dist/* -DestinationPath Tinycast-windows-x64.zip -Force
+      - name: Installer
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          & $iscc /Q "/DAppVersion=$version" "/DSourceExe=..\target\release\tinycast.exe" installer\tinycast.iss
+          Copy-Item "target-dist\installer\Tinycast-Setup-$version.exe" .
       - uses: actions/upload-artifact@v4
         with:
           name: Tinycast-windows-x64
-          path: windows/Tinycast-windows-x64.zip
+          path: |
+            windows/Tinycast-windows-x64.zip
+            windows/Tinycast-Setup-*.exe
       - name: Release
         if: startsWith(github.ref, 'refs/tags/win-v')
         uses: softprops/action-gh-release@v2
         with:
-          files: windows/Tinycast-windows-x64.zip
+          files: |
+            windows/Tinycast-windows-x64.zip
+            windows/Tinycast-Setup-*.exe
           generate_release_notes: true
