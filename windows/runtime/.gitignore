@@ -1,0 +1,6 @@
+/node_modules/
+# Fixture bundles are compiled from test/fixtures/*/src by `npm test`.
+/test/fixtures/*/*.js
+/test/.scratch/
+# A fixture's own dependencies are part of the fixture: they prove normal module resolution.
+!/test/fixtures/*/node_modules/

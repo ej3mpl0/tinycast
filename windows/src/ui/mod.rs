@@ -2,9 +2,11 @@
 //! background work to the palette, and runs actions.
 
 pub mod brand;
+mod ext;
 mod fonts;
 mod icons;
-mod model;
+mod markdown;
+pub(crate) mod model;
 mod render;
 mod rows;
 mod tray;
@@ -21,7 +23,7 @@ use crate::features::window_mgmt::{CycleMode, WindowCommand, WindowManager, WmOp
 use crate::i18n::{tr, tr1};
 use crate::platform::input::Shortcut;
 use crate::platform::service::{Binding, Service, ServiceEvent};
-use crate::platform::shell::{InstalledApp, RgbaImage};
+use crate::platform::shell::InstalledApp;
 use crate::platform::{self, window};
 use crate::search::matcher::Sensitivity;
 use crate::state::AppState;
@@ -44,12 +46,17 @@ pub enum AppEvent {
     Service(ServiceEvent),
     AppsLoaded(Vec<InstalledApp>),
     FilesIndexed(Vec<FileItem>),
-    Icon(IconKey, Option<RgbaImage>),
+    Icon(IconKey, Option<icons::Frames>),
     Rates(currency::Snapshot),
     TrayMenu(String),
     TrayClick,
     ConfigChanged,
     Feedback { message: String, success: bool },
+    /// A protocol message from an extension runtime (`session id`, message).
+    Extension(u64, serde_json::Value),
+    /// The answer to a host call that was computed off the UI thread.
+    ExtSettle { session: u64, call: u64, result: Result<serde_json::Value, String> },
+    ExtImported(Vec<String>, Vec<String>),
 }
 
 /// Sends an event to the UI thread and wakes it, even while the palette is hidden.
@@ -150,6 +157,10 @@ pub struct TinycastApp {
     /// Bumped on every show; a pending working-set trim only runs if no show happened since.
     show_generation: Arc<std::sync::atomic::AtomicU64>,
     hook_started: bool,
+    ext: crate::extensions::ExtensionHost,
+    textarea_focused: bool,
+    /// A modal dialog (file picker) just had focus: don't treat that as leaving the palette.
+    modal_until: Option<Instant>,
 }
 
 impl TinycastApp {
@@ -235,14 +246,47 @@ impl TinycastApp {
             selection_moved: false,
             show_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             hook_started: false,
+            ext: crate::extensions::ExtensionHost::default(),
+            textarea_focused: false,
+            modal_until: None,
         };
+        app.ext.reload();
         app.apply_config(true);
+        if std::env::var_os("TINYCAST_DEV_QUERY").is_some() || std::env::var_os("TINYCAST_DEV_EXT").is_some() {
+            // Inspecting a state from a script: don't let the terminal taking focus close it.
+            app.config.general.hide_on_blur = false;
+        }
         app.tray = tray::Tray::create(&bus, app.config.general.launch_at_login);
         app.reindex_apps();
         app.load_rates();
         app.start_config_watcher();
+        if app.config.extensions.enabled
+            && app.ext.installed.is_empty()
+            && crate::extensions::store::raycast_extensions_dir().is_dir()
+        {
+            app.import_extensions();
+        }
         if let Some(err) = config_error {
             app.toast(format!("{}: {err}", tr("Settings file error")), false);
+        }
+        if let Ok(spec) = std::env::var("TINYCAST_DEV_EXT") {
+            // Development hook: run one extension command (`extension/command`) at startup.
+            if app.ext.installed.is_empty() {
+                crate::extensions::store::import_from_raycast();
+                app.ext.reload();
+                app.rebuild_entries();
+            }
+            if let Some((name, command)) = spec.split_once('/') {
+                if let Some(index) = app.ext.index_of(name) {
+                    app.show(window::foreground(), Screen::Launcher);
+                    app.launch_extension(index, command, serde_json::Map::new());
+                    if let Ok(query) = std::env::var("TINYCAST_DEV_QUERY") {
+                        app.query = query;
+                        app.rows_dirty = true;
+                    }
+                }
+            }
+            return app;
         }
         if let Some(query) = std::env::var_os("TINYCAST_DEV_QUERY") {
             // Development hook: open on a screen with a query, to inspect a state without typing.
@@ -390,7 +434,7 @@ impl TinycastApp {
     }
 
     fn rebuild_entries(&mut self) {
-        self.entries = catalog::build(&self.apps, &self.config);
+        self.entries = catalog::build(&self.apps, &self.config, &self.ext.installed);
         self.rows_dirty = true;
     }
 
@@ -531,6 +575,14 @@ impl TinycastApp {
                 AppEvent::TrayMenu(id) => self.on_tray_menu(&id),
                 AppEvent::ConfigChanged => self.reload_config(true),
                 AppEvent::Feedback { message, success } => self.toast(message, success),
+                AppEvent::Extension(session, message) => self.on_extension_message(session, message),
+                AppEvent::ExtSettle { session, call, result } => self.ext_settle(session, call, result),
+                AppEvent::ExtImported(imported, _skipped) => {
+                    self.ext.reload();
+                    self.rebuild_entries();
+                    let message = ext::import_message(&imported);
+                    self.toast(message, !imported.is_empty());
+                }
             }
         }
     }
@@ -659,6 +711,10 @@ impl TinycastApp {
             .hidden_at
             .map(|at| at.elapsed() > Duration::from_secs(self.config.general.pop_to_root_seconds))
             .unwrap_or(true);
+        if pop_to_root {
+            self.stop_extension();
+            self.ext.form = None;
+        }
         if pop_to_root || screen != Screen::Launcher {
             self.enter_screen(screen);
             if screen == Screen::Launcher {
@@ -782,6 +838,12 @@ impl TinycastApp {
     // ---- Screens -----------------------------------------------------------------------------
 
     fn enter_screen(&mut self, screen: Screen) {
+        if self.screen == Screen::Extension && screen != Screen::Extension {
+            self.stop_extension();
+        }
+        if self.screen == Screen::ExtensionForm && screen != Screen::ExtensionForm {
+            self.ext.form = None;
+        }
         if self.screen == Screen::Launcher && screen != Screen::Launcher {
             self.root_query = self.query.clone();
         }
@@ -940,6 +1002,24 @@ impl TinycastApp {
                     self.paste_into_target(move || platform::clipboard::set_text(&text));
                 }
             }
+            Act::ExtDispatch(handler) => {
+                if let Some(running) = self.ext.running.as_mut() {
+                    running.session.dispatch(&handler, Vec::new(), false);
+                }
+            }
+            Act::ExtConfigure(ext, command) => self.open_preferences_form(ext, command, None),
+            Act::ExtUninstall(ext) => {
+                if let Some(installed) = self.ext.installed.get(ext) {
+                    let title = installed.title().to_string();
+                    crate::extensions::store::uninstall(&installed.manifest.name);
+                    self.ext.form = None;
+                    self.ext.reload();
+                    self.rebuild_entries();
+                    self.enter_screen(Screen::Launcher);
+                    self.toast(format!("{title} ✓"), true);
+                }
+            }
+            Act::FormSubmit => self.submit_native_form(),
             Act::SnippetCopy(index) => {
                 self.record_use(entry_id.as_deref());
                 if let Some(s) = self.config.snippets.get(index) {
@@ -1008,6 +1088,10 @@ impl TinycastApp {
                 }
             }
             Target::Snippet(i) => self.run_act(Act::SnippetPaste(i), Some(id)),
+            Target::Extension { ext, command } => {
+                self.record_use(Some(&id));
+                self.launch_extension(ext, &command, serde_json::Map::new());
+            }
         }
     }
 
@@ -1050,6 +1134,10 @@ impl TinycastApp {
                 self.toast(tr("Reindexing…").to_string(), true);
             }
             CommandId::ClearClipboard => self.run_act(Act::ClipClearAll, None),
+            CommandId::ImportExtensions => {
+                self.import_extensions();
+                self.toast(tr("Reindexing…").to_string(), true);
+            }
             CommandId::About => {
                 let message = format!("Tinycast {} · Windows · AGPL-3.0", env!("CARGO_PKG_VERSION"));
                 self.toast(message, true);
@@ -1153,7 +1241,10 @@ impl eframe::App for TinycastApp {
         let focused = self.ctx.input(|i| i.viewport().focused).unwrap_or(false);
         if focused {
             self.was_focused = true;
-        } else if self.was_focused && self.config.general.hide_on_blur {
+        } else if self.was_focused
+            && self.config.general.hide_on_blur
+            && !self.modal_until.is_some_and(|t| Instant::now() < t)
+        {
             self.hide();
             return;
         } else if !self.was_focused && self.shown_at.elapsed() > Duration::from_millis(400) {

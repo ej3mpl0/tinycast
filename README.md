@@ -40,7 +40,8 @@ For anything private, feel free to email [hello@tinycast.dev](mailto:hello@tinyc
 
 This fork adds a native Windows port, written in Rust (Win32 + egui): app launcher, calculator,
 clipboard history, emoji, file search, window switcher, window management, system actions,
-quicklinks and snippets. See [windows/README.md](windows/README.md) to install or build it.
+quicklinks, snippets and your Raycast extensions. See [windows/README.md](windows/README.md) to install or
+build it.
 
 ## Install
 

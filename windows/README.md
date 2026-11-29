@@ -25,10 +25,27 @@ no Electron, no WebView, no runtime to install, no telemetry.
 | **Windows Settings** | ~60 `ms-settings:` pages (Display, Bluetooth, Wi-Fi, Sound, Installed apps…) searchable in English and Spanish. |
 | **Quicklinks** | URL templates with a keyword: type `yt lofi` and press <kbd>Enter</kbd>. They also act as fallbacks ("Use "x" with…"). |
 | **Snippets** | Text with `{date}`, `{time}`, `{datetime}`, `{clipboard}` placeholders. Paste from the palette, or type the keyword anywhere (`;date`) and it expands. |
+| **Raycast extensions** | The extensions Raycast for Windows installed run unchanged: their commands appear in root search, rendered natively (List, Grid with animated GIFs, Detail with Markdown and metadata, Form, action panels, toasts, confirmations). Needs Node.js 20+. |
 | **Everything else** | Compact bar mode, actions menu (<kbd>Ctrl</kbd>+<kbd>K</kbd>), tray icon, launch at login, light/dark theme, Windows 11 acrylic/mica backdrop (Windows 10 blur fallback), English/Spanish UI. |
 
-Not ported (yet): Raycast extensions, AI chat, notes, calendar, dictation, MCP, iCloud sync and
-the settings window. See the root of this repository for the macOS app.
+Not ported (yet): AI chat, notes, calendar, dictation, MCP, iCloud sync, the settings window, and
+the extension Store (install extensions with Raycast first, or copy them in by hand). See the root
+of this repository for the macOS app.
+
+### Raycast extensions
+
+On first run Tinycast copies every Windows-capable extension from Raycast's folder
+(`%USERPROFILE%\.config\raycast\extensions`) into `%APPDATA%\Tinycast\extensions`, so they keep
+working after Raycast is uninstalled; **Import Raycast Extensions** repeats it (that is also how an
+update made in Raycast reaches Tinycast). Each command runs in its own `node` process with
+Tinycast's `@raycast/api` runtime (`runtime/`, embedded in the exe) and is stopped when you leave it.
+
+Preferences are asked for when a required one is missing, and can be changed any time with
+<kbd>Ctrl</kbd>+<kbd>,</kbd> (*Configure Extension*) on a command. Raycast keeps its own copies
+encrypted, so API keys have to be entered again once. LocalStorage, Cache and the support folder
+live in `%APPDATA%\Tinycast\extension-data\<extension>`. Not supported yet: AI, OAuth sign-in,
+background refresh, menu-bar extras outside the palette (a menu-bar command opens as a list), and
+`Action.PickDate`.
 
 ## Install
 

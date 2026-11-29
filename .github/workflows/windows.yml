@@ -32,6 +32,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: windows
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Test the extension runtime
+        working-directory: windows/runtime
+        run: |
+          npm ci
+          npm test
       - name: Test
         run: cargo test --locked
       - name: Build

@@ -20,6 +20,9 @@ const MENU_ROW: f32 = 32.0;
 const CALC_ROW: f32 = 92.0;
 const EMOJI_CELL: f32 = 52.0;
 const EMOJI_GAP: f32 = 4.0;
+/// Segoe UI leaves more room under its glyphs than above them, so a line box centred on the header
+/// reads low next to the icon glyph; lift header text by this much.
+const TEXT_LIFT: f32 = 1.5;
 
 /// Removes the first press of exactly this chord from the input queue.
 fn take(i: &mut egui::InputState, chord: Chord) -> bool {
@@ -66,7 +69,7 @@ pub fn keycaps(painter: &egui::Painter, right: f32, center_y: f32, caps: &[Strin
     x
 }
 
-enum Click {
+pub(super) enum Click {
     Row(usize),
     Primary,
     ToggleMenu,
@@ -123,7 +126,7 @@ impl TinycastApp {
         if self.rows.is_empty() {
             return;
         }
-        if self.screen == Screen::Emoji && delta.abs() >= 1 && !self.grid.is_empty() {
+        if (self.screen == Screen::Emoji || self.is_ext_grid()) && delta.abs() >= 1 && !self.grid.is_empty() {
             self.move_grid(delta);
             return;
         }
@@ -171,6 +174,12 @@ impl TinycastApp {
         let compact = self.is_compact();
         let query_empty = self.query.is_empty();
         let menu_len = self.rows.get(self.selection).map(|r| r.actions.len()).unwrap_or(0);
+        let form = self.is_form_screen();
+        let textarea = self.textarea_focused;
+        let ext_confirm = self.has_ext_confirm();
+        let grid = self.screen == Screen::Emoji || self.is_ext_grid();
+        let search_shown = self.ext_shows_search();
+        let tab_ring = matches!(self.screen, Screen::Launcher | Screen::Clipboard);
 
         enum Cmd {
             Escape,
@@ -187,6 +196,13 @@ impl TinycastApp {
             Primary,
         }
         let mut cmds = Vec::new();
+        if ext_confirm {
+            let (accept, cancel) = ctx.input_mut(|i| (take(i, Chord::plain(Key::Enter)), take(i, Chord::plain(Key::Escape))));
+            if accept || cancel {
+                self.ext_confirm(accept);
+            }
+            return;
+        }
         ctx.input_mut(|i| {
             if take(i, Chord::plain(Key::Escape)) {
                 cmds.push(Cmd::Escape);
@@ -208,6 +224,21 @@ impl TinycastApp {
                 i.events.retain(|e| !matches!(e, Event::Text(_) | Event::Key { .. } | Event::Paste(_)));
                 return;
             }
+            // Row chords: most specific first (Ctrl+Shift+Enter before Ctrl+Enter before Enter).
+            let mut chords = row_actions.clone();
+            chords.sort_by_key(|(_, c)| std::cmp::Reverse(c.ctrl as u8 + c.shift as u8 + c.alt as u8));
+            if form {
+                // Fields own the arrows, Tab and Backspace; Enter submits unless a text area has focus.
+                for (index, chord) in chords {
+                    if (chord.ctrl || chord.alt) && take(i, chord) {
+                        cmds.push(Cmd::Action(index));
+                    }
+                }
+                if !textarea && take(i, Chord::plain(Key::Enter)) {
+                    cmds.push(Cmd::Primary);
+                }
+                return;
+            }
             for chord in [Chord::plain(Key::ArrowUp), Chord::ctrl(Key::ArrowUp)] {
                 while take(i, chord) {
                     cmds.push(Cmd::Up);
@@ -224,13 +255,12 @@ impl TinycastApp {
             if take(i, Chord::plain(Key::PageDown)) {
                 cmds.push(Cmd::PageDown);
             }
-            if take(i, Chord::plain(Key::Tab)) {
+            if tab_ring && take(i, Chord::plain(Key::Tab)) {
                 cmds.push(Cmd::Tab(false));
             }
-            if take(i, Chord::shift(Key::Tab)) {
+            if tab_ring && take(i, Chord::shift(Key::Tab)) {
                 cmds.push(Cmd::Tab(true));
             }
-            let grid = self.screen == Screen::Emoji;
             if (compact && query_empty) || grid {
                 if take(i, Chord::plain(Key::ArrowLeft)) {
                     cmds.push(Cmd::Left);
@@ -239,12 +269,9 @@ impl TinycastApp {
                     cmds.push(Cmd::Right);
                 }
             }
-            if query_empty && self.screen != Screen::Launcher && take(i, Chord::plain(Key::Backspace)) {
+            if query_empty && search_shown && self.screen != Screen::Launcher && take(i, Chord::plain(Key::Backspace)) {
                 cmds.push(Cmd::BackspaceEmpty);
             }
-            // Row chords: most specific first (Ctrl+Shift+Enter before Ctrl+Enter before Enter).
-            let mut chords = row_actions.clone();
-            chords.sort_by_key(|(_, c)| std::cmp::Reverse(c.ctrl as u8 + c.shift as u8 + c.alt as u8));
             for (index, chord) in chords {
                 if take(i, chord) {
                     cmds.push(Cmd::Action(index));
@@ -263,7 +290,7 @@ impl TinycastApp {
                 }
                 Cmd::Up => match self.menu.as_mut() {
                     Some(m) => *m = m.saturating_sub(1),
-                    None => self.move_selection(if self.screen == Screen::Emoji { -2 } else { -1 }),
+                    None => self.move_selection(if grid { -2 } else { -1 }),
                 },
                 Cmd::Down => match self.menu.as_mut() {
                     Some(m) => *m = (*m + 1).min(menu_len.saturating_sub(1)),
@@ -272,7 +299,7 @@ impl TinycastApp {
                             self.force_expanded = true;
                             self.rows_dirty = true;
                         } else {
-                            self.move_selection(if self.screen == Screen::Emoji { 2 } else { 1 });
+                            self.move_selection(if grid { 2 } else { 1 });
                         }
                     }
                 },
@@ -304,7 +331,11 @@ impl TinycastApp {
                     let next = if self.screen == Screen::Clipboard { Screen::Launcher } else { Screen::Clipboard };
                     self.enter_screen(next);
                 }
-                Cmd::BackspaceEmpty => self.enter_screen(Screen::Launcher),
+                Cmd::BackspaceEmpty => {
+                    if !self.ext_escape() {
+                        self.enter_screen(Screen::Launcher);
+                    }
+                }
                 Cmd::Action(index) => {
                     if compact && self.compact_selection.is_some() && index == 0 {
                         self.run_compact_selection();
@@ -338,6 +369,11 @@ impl TinycastApp {
     fn on_escape(&mut self) {
         if self.menu.is_some() {
             self.menu = None;
+        } else if matches!(self.screen, Screen::Extension | Screen::ExtensionForm) && !(self.screen == Screen::Extension && !self.query.is_empty() && self.ext_shows_search()) {
+            self.ext_escape();
+        } else if self.screen == Screen::Extension && !self.query.is_empty() {
+            self.query.clear();
+            self.rows_dirty = true;
         } else if self.confirm.is_some() {
             self.confirm = None;
         } else if self.compact_selection.is_some() {
@@ -383,10 +419,20 @@ impl TinycastApp {
             // A hairline under the header and over the bar keeps the floating bars legible.
             painter.hline(full.x_range(), header.bottom(), Stroke::new(1.0, palette.separator));
             painter.hline(full.x_range(), bar.top(), Stroke::new(1.0, palette.separator));
-            self.render_body(ui, body, &mut clicks);
+            if matches!(self.screen, Screen::Extension | Screen::ExtensionForm) {
+                if self.ext_is_loading() {
+                    self.render_loading_bar(&painter, header.bottom(), full.x_range());
+                }
+                self.render_extension_body(ui, body, &mut clicks);
+            } else {
+                self.render_body(ui, body, &mut clicks);
+            }
             self.render_bottom_bar(ui, bar, &mut clicks);
             if self.menu.is_some() {
                 self.render_menu(ui, bar, &mut clicks);
+            }
+            if self.has_ext_confirm() {
+                self.render_confirm_overlay(ui, full);
             }
         }
 
@@ -406,8 +452,15 @@ impl TinycastApp {
                     self.compact_selection = Some(i);
                     self.run_compact_selection();
                 }
-                Click::Back => self.enter_screen(Screen::Launcher),
+                Click::Back => {
+                    if !self.ext_escape() {
+                        self.enter_screen(Screen::Launcher);
+                    }
+                }
             }
+        }
+        if self.screen == Screen::Extension {
+            self.ext_selection_changed();
         }
         self.scroll_to_selection = false;
     }
@@ -449,6 +502,17 @@ impl TinycastApp {
                 resp.on_hover_text(tr(command.title_en()));
                 right = rect.left() - spacing::SM;
             }
+        } else if matches!(self.screen, Screen::Extension | Screen::ExtensionForm) {
+            let before = right;
+            right = self.render_ext_header_accessory(ui, header, right);
+            // With a dropdown in the header, the title would only crowd the search field.
+            if self.ext_shows_search() && right == before {
+                let title = self.ext_title();
+                let galley = elided(&painter, &title, FontId::proportional(12.5), palette.text_tertiary, 220.0);
+                let pos = Pos2::new(right - galley.size().x, header.center().y - galley.size().y / 2.0);
+                right = pos.x - spacing::LG;
+                painter.galley(pos, galley, palette.text_tertiary);
+            }
         } else if !is_root {
             let title = self.screen.title();
             let galley = painter.layout_no_wrap(title.to_string(), FontId::proportional(12.5), palette.text_tertiary);
@@ -456,10 +520,24 @@ impl TinycastApp {
             right = pos.x - spacing::LG;
             painter.galley(pos, galley, palette.text_tertiary);
         }
+        if !self.ext_shows_search() {
+            // Detail and Form screens have no search: the header carries the title instead.
+            let field_left = header.left() + spacing::MD * 2.0 + 22.0 + spacing::XL;
+            let title = self.ext_title();
+            let galley = elided(&painter, &title, fonts::semibold(16.0), palette.text_primary, right - field_left);
+            painter.galley(Pos2::new(field_left, header.center().y - galley.size().y / 2.0 - TEXT_LIFT), galley, palette.text_primary);
+            return;
+        }
 
         let field_left = header.left() + spacing::MD * 2.0 + 22.0 + spacing::XL;
-        let field = Rect::from_min_max(Pos2::new(field_left, header.top() + theme::HEADER_PADDING), Pos2::new(right - spacing::SM, header.bottom() - theme::HEADER_PADDING));
-        let hint = egui::RichText::new(self.screen.placeholder()).color(palette.text_tertiary).font(fonts::regular(theme::SEARCH_FONT_SIZE));
+        // Exactly one text row, centred on the same line as the search/back glyph.
+        let row_height = painter.layout_no_wrap("Ág".into(), fonts::regular(theme::SEARCH_FONT_SIZE), palette.text_primary).size().y;
+        let field = Rect::from_min_max(
+            Pos2::new(field_left, header.center().y - row_height / 2.0 - TEXT_LIFT),
+            Pos2::new(right - spacing::SM, header.center().y + row_height / 2.0 - TEXT_LIFT),
+        );
+        let placeholder = if self.screen == Screen::Extension { self.ext_placeholder() } else { self.screen.placeholder().to_string() };
+        let hint = egui::RichText::new(placeholder).color(palette.text_tertiary).font(fonts::regular(theme::SEARCH_FONT_SIZE));
         let edit = egui::TextEdit::singleline(&mut self.query)
             .id(egui::Id::new("tinycast-search"))
             .frame(egui::Frame::NONE)
@@ -513,7 +591,7 @@ impl TinycastApp {
         }
     }
 
-    fn render_list(&mut self, ui: &mut egui::Ui, rect: Rect, clicks: &mut Vec<Click>) {
+    pub(super) fn render_list(&mut self, ui: &mut egui::Ui, rect: Rect, clicks: &mut Vec<Click>) {
         let palette = self.palette;
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         let selection = self.selection;
@@ -531,6 +609,9 @@ impl TinycastApp {
                 ui.add_space(spacing::SM);
                 let width = ui.available_width();
                 for (index, row) in rows.iter().enumerate() {
+                    if row.hidden {
+                        continue;
+                    }
                     if let Some(section) = &row.section {
                         let extra = if index == 0 { 0.0 } else { 8.0 };
                         let (r, _) = ui.allocate_exact_size(Vec2::new(width, theme::SECTION_HEADER_HEIGHT + extra), Sense::hover());
@@ -732,6 +813,24 @@ impl TinycastApp {
             painter.text(Pos2::new(left, cy), Align2::LEFT_CENTER, '\u{E7BA}'.to_string(), fonts::icon_font(14.0), palette.destructive);
             left += 22.0;
             painter.text(Pos2::new(left, cy), Align2::LEFT_CENTER, tr("Press Enter again to confirm"), FontId::proportional(13.0), palette.destructive);
+        } else if let Some(toast) = self.ext_toast().filter(|_| self.screen == Screen::Extension).cloned() {
+            let (g, c) = match toast.style.as_str() {
+                "failure" => ('\u{E7BA}', palette.destructive),
+                "animated" => {
+                    let t = painter.ctx().input(|i| i.time);
+                    painter.ctx().request_repaint_after(std::time::Duration::from_millis(80));
+                    (if (t * 3.0) as i64 % 2 == 0 { '\u{E895}' } else { '\u{E72C}' }, theme::BRAND)
+                }
+                _ => ('\u{E73E}', palette.success),
+            };
+            painter.text(Pos2::new(left, cy), Align2::LEFT_CENTER, g.to_string(), fonts::icon_font(14.0), c);
+            left += 22.0;
+            let text = match &toast.message {
+                Some(m) if !m.is_empty() => format!("{}  ·  {m}", toast.title),
+                _ => toast.title.clone(),
+            };
+            let galley = elided(&painter, &text, FontId::proportional(13.0), palette.text_primary, bar.width() * 0.5);
+            painter.galley(Pos2::new(left, cy - galley.size().y / 2.0), galley, palette.text_primary);
         } else if let Some(toast) = &self.toast {
             let (g, c) = if toast.success { ('\u{E73E}', palette.success) } else { ('\u{E7BA}', palette.destructive) };
             painter.text(Pos2::new(left, cy), Align2::LEFT_CENTER, g.to_string(), fonts::icon_font(14.0), c);
@@ -748,6 +847,7 @@ impl TinycastApp {
                     }
                     _ => "Tinycast".to_string(),
                 },
+                Screen::Extension | Screen::ExtensionForm => self.ext_title(),
                 screen => screen.title().to_string(),
             };
             painter.text(Pos2::new(left, cy), Align2::LEFT_CENTER, label, FontId::proportional(13.0), palette.text_secondary);
@@ -859,6 +959,32 @@ fn paint_row(painter: &egui::Painter, r: Rect, row: &Row, icons: &mut icons::Ico
         right -= g.size().x;
         painter.galley(Pos2::new(right, r.center().y - g.size().y / 2.0), g, palette.destructive);
         right -= spacing::MD;
+    } else if !row.accessories.is_empty() {
+        for accessory in row.accessories.iter().rev() {
+            let color = accessory.color.map(|[r, g, b]| Color32::from_rgb(r, g, b));
+            if accessory.tag && !accessory.text.is_empty() {
+                let c = color.unwrap_or(palette.text_secondary);
+                let g = painter.layout_no_wrap(accessory.text.clone(), FontId::proportional(11.5), c);
+                let pill = Rect::from_min_max(Pos2::new(right - g.size().x - 12.0, r.center().y - 10.0), Pos2::new(right, r.center().y + 10.0));
+                painter.rect_filled(pill, 6.0, c.gamma_multiply(0.18));
+                painter.galley(pill.center() - g.size() / 2.0, g, c);
+                right = pill.left() - spacing::SM;
+                continue;
+            }
+            if !accessory.text.is_empty() {
+                let c = color.unwrap_or(palette.text_tertiary);
+                let g = elided(painter, &accessory.text, FontId::proportional(12.0), c, 180.0);
+                right -= g.size().x;
+                painter.galley(Pos2::new(right, r.center().y - g.size().y / 2.0), g, c);
+                right -= 4.0;
+            }
+            if !matches!(accessory.icon, IconSpec::None) {
+                let icon = Rect::from_center_size(Pos2::new(right - 8.0, r.center().y), Vec2::splat(16.0));
+                icons::paint(painter, icon, &accessory.icon, icons, palette);
+                right = icon.left() - 4.0;
+            }
+            right -= spacing::SM;
+        }
     } else if !row.accessory.is_empty() {
         let g = painter.layout_no_wrap(row.accessory.clone(), FontId::proportional(12.0), palette.text_tertiary);
         right -= g.size().x;

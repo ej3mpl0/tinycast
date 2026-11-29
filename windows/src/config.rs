@@ -18,6 +18,7 @@ pub struct Config {
     pub window_management: WindowManagementConfig,
     pub file_search: FileSearchConfig,
     pub snippets_options: SnippetOptions,
+    pub extensions: ExtensionsConfig,
     /// Command id → shortcut, e.g. `"clipboard-history" = "Ctrl+Shift+V"`.
     pub hotkeys: BTreeMap<String, String>,
     /// Alias → entry title (or id), e.g. `vs = "Visual Studio Code"`.
@@ -82,6 +83,19 @@ pub struct FileSearchConfig {
     pub exclude: Vec<String>,
     pub max_depth: usize,
     pub include_hidden: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ExtensionsConfig {
+    pub enabled: bool,
+    pub node_path: String,
+}
+
+impl Default for ExtensionsConfig {
+    fn default() -> Self {
+        Self { enabled: true, node_path: String::new() }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -208,6 +222,7 @@ impl Config {
             window_management: WindowManagementConfig::default(),
             file_search: FileSearchConfig::default(),
             snippets_options: SnippetOptions::default(),
+            extensions: ExtensionsConfig::default(),
             hotkeys: BTreeMap::new(),
             aliases: BTreeMap::new(),
             quicklinks: Vec::new(),
@@ -338,6 +353,12 @@ include_hidden = false
 
 [snippets_options]
 expand_keywords = true        # typing a snippet's keyword anywhere replaces it with the text
+
+[extensions]
+# Raycast extensions run on Node.js (20 or newer). Run "Import Raycast Extensions" to bring over
+# the ones Raycast has installed.
+enabled = true
+node_path = ""                # empty = find node.exe on PATH
 
 [hotkeys]
 # Command → shortcut. Any command id works: "clipboard-history", "emoji", "search-files",

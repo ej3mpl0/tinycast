@@ -15,7 +15,8 @@ toml = "1"
 emojis = "0.9"
 walkdir = "2"
 parking_lot = "0.13"
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
+pulldown-cmark = { version = "0.13", default-features = false }
 tray-icon = "0.27"
 raw-window-handle = "0.6"
 

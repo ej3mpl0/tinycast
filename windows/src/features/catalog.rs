@@ -62,6 +62,14 @@ pub enum IconSpec {
     Brand,
     /// A colour swatch (a copied `#RRGGBB`).
     Swatch([u8; 3]),
+    /// A plain glyph (Raycast `Icon.*`), optionally tinted.
+    Symbol(char, Option<[u8; 3]>),
+    /// A filled circle (Raycast `Icon.CircleFilled` / `Icon.Dot` with a tint).
+    Dot([u8; 3]),
+    /// An image file (png, jpg, gif, webp…).
+    Image(PathBuf),
+    /// A remote image, downloaded and cached.
+    Url(String),
     None,
 }
 
@@ -78,6 +86,7 @@ pub enum CommandId {
     ToggleLaunchAtLogin,
     Reindex,
     ClearClipboard,
+    ImportExtensions,
     About,
     Quit,
 }
@@ -95,6 +104,7 @@ impl CommandId {
         CommandId::ToggleLaunchAtLogin,
         CommandId::Reindex,
         CommandId::ClearClipboard,
+        CommandId::ImportExtensions,
         CommandId::About,
         CommandId::Quit,
     ];
@@ -112,6 +122,7 @@ impl CommandId {
             CommandId::ToggleLaunchAtLogin => "toggle-launch-at-login",
             CommandId::Reindex => "reindex",
             CommandId::ClearClipboard => "clear-clipboard-history",
+            CommandId::ImportExtensions => "import-raycast-extensions",
             CommandId::About => "about",
             CommandId::Quit => "quit",
         }
@@ -134,6 +145,7 @@ impl CommandId {
             CommandId::ToggleLaunchAtLogin => "Toggle Launch at Login",
             CommandId::Reindex => "Reindex Apps and Files",
             CommandId::ClearClipboard => "Clear Clipboard History",
+            CommandId::ImportExtensions => "Import Raycast Extensions",
             CommandId::About => "About Tinycast",
             CommandId::Quit => "Quit Tinycast",
         }
@@ -152,6 +164,7 @@ impl CommandId {
             CommandId::ToggleLaunchAtLogin => &["startup", "autostart", "login", "inicio"],
             CommandId::Reindex => &["refresh", "index", "apps", "reindexar"],
             CommandId::ClearClipboard => &["clipboard", "clear", "borrar", "portapapeles"],
+            CommandId::ImportExtensions => &["raycast", "extensions", "store", "extensiones", "importar"],
             CommandId::About => &["version", "info", "acerca"],
             CommandId::Quit => &["exit", "close", "salir", "cerrar"],
         }
@@ -170,6 +183,7 @@ impl CommandId {
             CommandId::ToggleLaunchAtLogin => ('\u{E8FC}', Tint::Gray),
             CommandId::Reindex => ('\u{E895}', Tint::Gray),
             CommandId::ClearClipboard => ('\u{E894}', Tint::Red),
+            CommandId::ImportExtensions => ('\u{E896}', Tint::Red),
             CommandId::About => ('\u{E946}', Tint::Brand),
             CommandId::Quit => ('\u{E8BB}', Tint::Gray),
         }
@@ -198,6 +212,7 @@ pub enum EntryKind {
     SystemAction,
     WindowCommand,
     Command,
+    Extension,
 }
 
 impl EntryKind {
@@ -205,7 +220,7 @@ impl EntryKind {
     pub fn priority(self) -> u8 {
         match self {
             EntryKind::App => 4,
-            EntryKind::Command | EntryKind::SystemAction | EntryKind::WindowCommand | EntryKind::Snippet => 3,
+            EntryKind::Command | EntryKind::SystemAction | EntryKind::WindowCommand | EntryKind::Snippet | EntryKind::Extension => 3,
             EntryKind::Quicklink => 2,
             EntryKind::SystemSetting => 1,
         }
@@ -217,7 +232,7 @@ impl EntryKind {
             EntryKind::SystemSetting => tr("System Setting"),
             EntryKind::Quicklink => tr("Quicklink"),
             EntryKind::Snippet => tr("Snippet"),
-            EntryKind::SystemAction | EntryKind::WindowCommand | EntryKind::Command => tr("Command"),
+            EntryKind::SystemAction | EntryKind::WindowCommand | EntryKind::Command | EntryKind::Extension => tr("Command"),
         }
     }
 
@@ -230,6 +245,7 @@ impl EntryKind {
             EntryKind::SystemAction => tr("System"),
             EntryKind::WindowCommand => tr("Window Management"),
             EntryKind::Command => tr("Commands"),
+            EntryKind::Extension => tr("Extensions"),
         }
     }
 }
@@ -243,6 +259,7 @@ pub enum Target {
     Window(WindowCommand),
     Quicklink(usize),
     Snippet(usize),
+    Extension { ext: usize, command: String },
 }
 
 #[derive(Clone, Debug)]
@@ -288,6 +305,7 @@ impl Entry {
 pub fn build(
     apps: &[InstalledApp],
     config: &crate::config::Config,
+    extensions: &[crate::extensions::manifest::Installed],
 ) -> Vec<Entry> {
     let mut out = Vec::with_capacity(apps.len() + 200);
     let spanish = lang() == Lang::Es;
@@ -385,6 +403,31 @@ pub fn build(
                 Target::Window(command),
                 alts,
             ));
+        }
+    }
+
+    if config.extensions.enabled {
+        for (ext_index, ext) in extensions.iter().enumerate() {
+            for command in &ext.manifest.commands {
+                if command.disabled_by_default {
+                    continue;
+                }
+                let mut alts: Vec<String> = command.keywords.clone();
+                alts.push(ext.title().to_string());
+                if let Some(sub) = &command.subtitle {
+                    alts.push(sub.clone());
+                }
+                let icon = ext.icon_path(Some(command)).map(IconSpec::Image).unwrap_or(IconSpec::Glyph('\u{E71D}', Tint::Gray));
+                out.push(Entry::new(
+                    format!("extension:{}/{}", ext.manifest.name, command.name),
+                    if command.title.is_empty() { command.name.clone() } else { command.title.clone() },
+                    ext.title().to_string(),
+                    EntryKind::Extension,
+                    icon,
+                    Target::Extension { ext: ext_index, command: command.name.clone() },
+                    alts,
+                ));
+            }
         }
     }
 

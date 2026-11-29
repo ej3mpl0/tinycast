@@ -53,6 +53,8 @@ impl TinycastApp {
             Screen::Windows => self.window_rows(),
             Screen::Snippets => self.snippet_rows(),
             Screen::Quicklinks => self.quicklink_rows(),
+            Screen::Extension => self.extension_rows(),
+            Screen::ExtensionForm => self.ext_form_rows(),
         };
         self.rows = rows;
         let built = BuiltFor { screen: Some(self.screen), query: self.query.clone() };
@@ -126,6 +128,10 @@ impl TinycastApp {
                 if let Some(link) = self.config.quicklinks.get(*i) {
                     row.actions.push(Action::new(tr("Copy Link"), Some(Chord::ctrl_shift(Key::C)), Act::CopyText(link.url.clone())));
                 }
+            }
+            Target::Extension { ext, command } => {
+                row.actions.push(open(tr("Open Command")));
+                row.actions.push(Action::new(tr("Configure Extension"), Some(Chord::ctrl(Key::Comma)), Act::ExtConfigure(*ext, Some(command.clone()))));
             }
             Target::Snippet(i) => {
                 row.actions.push(Action::new(tr("Paste Snippet"), Some(Chord::plain(Key::Enter)), Act::SnippetPaste(*i)));

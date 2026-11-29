@@ -18,6 +18,10 @@ pub enum Screen {
     Windows,
     Snippets,
     Quicklinks,
+    /// A running Raycast extension command.
+    Extension,
+    /// Tinycast's own form: extension preferences or command arguments.
+    ExtensionForm,
 }
 
 impl Screen {
@@ -31,6 +35,7 @@ impl Screen {
             Screen::Windows => tr("Search open windows…"),
             Screen::Snippets => tr("Search snippets…"),
             Screen::Quicklinks => tr("Search quicklinks…"),
+            Screen::Extension | Screen::ExtensionForm => tr("Search…"),
         }
     }
 
@@ -44,6 +49,7 @@ impl Screen {
             Screen::Windows => tr("Switch Windows"),
             Screen::Snippets => tr("Search Snippets"),
             Screen::Quicklinks => tr("Search Quicklinks"),
+            Screen::Extension | Screen::ExtensionForm => tr("Extensions"),
         }
     }
 }
@@ -119,6 +125,13 @@ pub enum Act {
     CloseWindow(isize),
     SnippetPaste(usize),
     SnippetCopy(usize),
+    /// Calls a function handle in the running extension.
+    ExtDispatch(String),
+    /// Opens the preference form of an extension (and optionally one command).
+    ExtConfigure(usize, Option<String>),
+    ExtUninstall(usize),
+    /// Submits Tinycast's own preference/argument form.
+    FormSubmit,
 }
 
 #[derive(Clone, Debug)]
@@ -163,6 +176,10 @@ pub struct Row {
     pub preview: Option<Preview>,
     pub keycaps: Vec<String>,
     pub favorite: bool,
+    /// Extension list accessories: text, icon, colour, drawn as a tag.
+    pub accessories: Vec<crate::extensions::tree::Accessory>,
+    /// Holds actions for a screen with no visible rows (Detail, Form, an empty list).
+    pub hidden: bool,
 }
 
 impl Row {
@@ -180,6 +197,8 @@ impl Row {
             preview: None,
             keycaps: Vec::new(),
             favorite: false,
+            accessories: Vec::new(),
+            hidden: false,
         }
     }
 }

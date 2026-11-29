@@ -1,0 +1,30 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "tinycast-fixtures",
+  "title": "Tinycast Fixtures",
+  "description": "Self-contained commands that exercise the runtime end to end.",
+  "icon": "icon.png",
+  "author": "tinycast",
+  "license": "AGPL-3.0-only",
+  "commands": [
+    { "name": "list", "title": "List", "mode": "view" },
+    { "name": "grid", "title": "Grid", "mode": "view" },
+    { "name": "detail", "title": "Detail", "mode": "view" },
+    { "name": "form", "title": "Form", "mode": "view" },
+    { "name": "copy", "title": "Copy", "mode": "no-view" },
+    { "name": "storage", "title": "Storage", "mode": "no-view" },
+    {
+      "name": "environment",
+      "title": "Environment",
+      "mode": "no-view",
+      "preferences": [{ "name": "verbose", "type": "checkbox", "label": "Verbose", "required": false, "title": "Verbose", "description": "" }]
+    },
+    { "name": "crash", "title": "Crash", "mode": "view" },
+    { "name": "unhandled", "title": "Unhandled Rejection", "mode": "view" },
+    { "name": "boundary", "title": "Error Boundary", "mode": "view" }
+  ],
+  "preferences": [
+    { "name": "apiKey", "type": "password", "required": false, "title": "API Key", "description": "", "default": "secret-default" },
+    { "name": "units", "type": "dropdown", "required": false, "title": "Units", "description": "", "data": [{ "title": "Metric", "value": "metric" }, { "title": "Imperial", "value": "imperial" }] }
+  ]
+}

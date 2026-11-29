@@ -9,6 +9,7 @@
 #![allow(deprecated)]
 
 mod config;
+mod extensions;
 mod features;
 mod i18n;
 mod logging;
