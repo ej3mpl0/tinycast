@@ -12,8 +12,18 @@ pub struct AppState {
     pub hidden: Vec<String>,
     pub ranking: RankingStore,
     pub emoji_usage: HashMap<String, u32>,
+    /// Where the user dragged the palette, relative to the display's work area.
+    pub palette_position: Option<PalettePosition>,
     #[serde(skip)]
     dirty: bool,
+}
+
+/// Upstream remembers the palette's horizontal centre and its top edge; fractions of the work area
+/// keep that meaningful on every display.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct PalettePosition {
+    pub center_x: f32,
+    pub top: f32,
 }
 
 impl AppState {

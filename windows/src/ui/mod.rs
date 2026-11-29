@@ -157,6 +157,8 @@ pub struct TinycastApp {
     /// Bumped on every show; a pending working-set trim only runs if no show happened since.
     show_generation: Arc<std::sync::atomic::AtomicU64>,
     hook_started: bool,
+    /// Where `show` put the window, to tell a user's drag from our own placement.
+    placed_at: Option<(i32, i32)>,
     ext: crate::extensions::ExtensionHost,
     textarea_focused: bool,
     /// A modal dialog (file picker) just had focus: don't treat that as leaving the palette.
@@ -246,6 +248,7 @@ impl TinycastApp {
             selection_moved: false,
             show_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             hook_started: false,
+            placed_at: None,
             ext: crate::extensions::ExtensionHost::default(),
             textarea_focused: false,
             modal_until: None,
@@ -737,20 +740,14 @@ impl TinycastApp {
         let monitor = window::monitor_at_cursor();
         let scale = monitor.scale;
         self.current_height = self.desired_height();
-        let (w, h) = ((theme::PANEL_WIDTH * scale).round() as i32, (self.current_height * scale).round() as i32);
-        let x = monitor.work.left + (monitor.work.width() - w) / 2;
-        let y = monitor.work.top + (monitor.work.height() as f32 * theme::TOP_MARGIN_FRACTION) as i32;
         // Moving onto a display with another DPI rescales the window; place twice so the final
         // size is computed at the destination's scale.
+        let (x, y, w, h) = self.palette_frame(&monitor, scale);
         window::place(self.hwnd, x, y, w, h, false);
         let actual = platform::dpi::window_scale(self.hwnd);
-        if (actual - scale).abs() > 0.01 {
-            let (w, h) = ((theme::PANEL_WIDTH * actual).round() as i32, (self.current_height * actual).round() as i32);
-            let x = monitor.work.left + (monitor.work.width() - w) / 2;
-            window::place(self.hwnd, x, y, w, h, true);
-        } else {
-            window::place(self.hwnd, x, y, w, h, true);
-        }
+        let (x, y, w, h) = if (actual - scale).abs() > 0.01 { self.palette_frame(&monitor, actual) } else { (x, y, w, h) };
+        window::place(self.hwnd, x, y, w, h, true);
+        self.placed_at = Some((x, y));
         window::force_foreground(self.hwnd);
         self.visible = true;
         self.was_focused = false;
@@ -760,9 +757,66 @@ impl TinycastApp {
         self.ctx.request_repaint();
     }
 
+    /// The palette's frame on `monitor`: where the user last dragged it, else upstream's default
+    /// (horizontally centred, 18% down the work area).
+    fn palette_frame(&self, monitor: &window::Monitor, scale: f32) -> (i32, i32, i32, i32) {
+        let work = monitor.work;
+        let (w, h) = ((theme::PANEL_WIDTH * scale).round() as i32, (self.current_height * scale).round() as i32);
+        let (center_x, top) = match self.state.palette_position {
+            Some(p) => (p.center_x, p.top),
+            None => (0.5, theme::TOP_MARGIN_FRACTION),
+        };
+        let x = work.left + (center_x * work.width() as f32).round() as i32 - w / 2;
+        let y = work.top + (top * work.height() as f32).round() as i32;
+        // Always fully on the display horizontally, and the whole bar visible vertically.
+        let x = x.clamp(work.left, (work.right - w).max(work.left));
+        let min_visible = (theme::COMPACT_HEIGHT * scale) as i32;
+        let y = y.clamp(work.top, (work.bottom - min_visible).max(work.top));
+        (x, y, w, h)
+    }
+
+    /// After a drag, remembers where the palette was left (snapping to the centre line when close).
+    fn remember_position(&mut self) {
+        let Some((placed_x, placed_y)) = self.placed_at else { return };
+        let rect = window::outer_rect(self.hwnd);
+        if (rect.left - placed_x).abs() <= 2 && (rect.top - placed_y).abs() <= 2 {
+            return;
+        }
+        let monitor = window::monitor_of_window(self.hwnd);
+        let work = monitor.work;
+        if work.width() <= 0 || work.height() <= 0 {
+            return;
+        }
+        let center = (rect.left + rect.right) as f32 / 2.0;
+        let work_center = (work.left + work.right) as f32 / 2.0;
+        let center_x = if (center - work_center).abs() < 24.0 * monitor.scale {
+            0.5
+        } else {
+            ((center - work.left as f32) / work.width() as f32).clamp(0.0, 1.0)
+        };
+        let top = ((rect.top - work.top) as f32 / work.height() as f32).clamp(0.0, 0.9);
+        self.state.palette_position = Some(crate::state::PalettePosition { center_x, top });
+        self.state.mark_dirty();
+        self.placed_at = Some((rect.left, rect.top));
+    }
+
+    /// Double-clicking the bar puts the palette back where it starts.
+    pub(super) fn reset_position(&mut self) {
+        self.state.palette_position = None;
+        self.state.mark_dirty();
+        let monitor = window::monitor_of_window(self.hwnd);
+        let scale = platform::dpi::window_scale(self.hwnd);
+        let (x, y, w, h) = self.palette_frame(&monitor, scale);
+        window::place(self.hwnd, x, y, w, h, true);
+        self.placed_at = Some((x, y));
+    }
+
     pub fn hide(&mut self) {
         if !self.visible && self.hud_until.is_none() {
             return;
+        }
+        if self.visible && self.hud_until.is_none() {
+            self.remember_position();
         }
         window::hide(self.hwnd);
         self.visible = false;

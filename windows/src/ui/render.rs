@@ -465,9 +465,22 @@ impl TinycastApp {
         self.scroll_to_selection = false;
     }
 
+    /// Empty parts of the bars move the window, like a title bar (double-click resets the position).
+    fn drag_area(&mut self, ui: &mut egui::Ui, rect: Rect, id: &str) {
+        let resp = ui.interact(rect, egui::Id::new(id), Sense::click_and_drag());
+        if resp.drag_started() {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+        }
+        if resp.double_clicked() {
+            self.reset_position();
+        }
+    }
+
     fn render_header(&mut self, ui: &mut egui::Ui, header: Rect, compact: bool, clicks: &mut Vec<Click>) {
         let palette = self.palette;
         let painter = ui.painter().clone();
+        // Registered first, so every control drawn on top of it keeps its own clicks.
+        self.drag_area(ui, header, "drag-header");
         let icon_center = Pos2::new(header.left() + spacing::MD * 2.0 + 11.0, header.center().y);
         let is_root = self.screen == Screen::Launcher;
         let glyph = if is_root { '\u{E721}' } else { '\u{E72B}' };
@@ -805,6 +818,7 @@ impl TinycastApp {
     fn render_bottom_bar(&mut self, ui: &mut egui::Ui, bar: Rect, clicks: &mut Vec<Click>) {
         let palette = self.palette;
         let painter = ui.painter().clone();
+        self.drag_area(ui, bar, "drag-bar");
         let cy = bar.center().y;
         let mut left = bar.left() + spacing::MD * 2.0;
 
