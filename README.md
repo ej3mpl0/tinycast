@@ -36,6 +36,12 @@ extensions, too.
 
 For anything private, feel free to email [hello@tinycast.dev](mailto:hello@tinycast.dev).
 
+## Windows
+
+This fork adds a native Windows port, written in Rust (Win32 + egui): app launcher, calculator,
+clipboard history, emoji, file search, window switcher, window management, system actions,
+quicklinks and snippets. See [windows/README.md](windows/README.md) to install or build it.
+
 ## Install
 
 On an Apple silicon Mac with macOS 26 or newer:

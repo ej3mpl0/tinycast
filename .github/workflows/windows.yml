@@ -1,0 +1,55 @@
+name: Windows
+
+# Builds and tests the native Windows port in windows/. A tag like `win-v0.1.0` also publishes a
+# GitHub release with the portable executable.
+on:
+  push:
+    branches: [main, windows]
+    paths:
+      - "windows/**"
+      - ".github/workflows/windows.yml"
+    tags: ["win-v*"]
+  pull_request:
+    paths:
+      - "windows/**"
+      - ".github/workflows/windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows
+      - name: Test
+        run: cargo test --locked
+      - name: Build
+        run: cargo build --release --locked
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/tinycast.exe dist/Tinycast.exe
+          Copy-Item README.md dist/README.md
+          Compress-Archive -Path dist/* -DestinationPath Tinycast-windows-x64.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tinycast-windows-x64
+          path: windows/Tinycast-windows-x64.zip
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/win-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: windows/Tinycast-windows-x64.zip
+          generate_release_notes: true
