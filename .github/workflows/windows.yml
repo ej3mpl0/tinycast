@@ -1,18 +1,12 @@
 name: Windows
 
-# Builds and tests the native Windows port in windows/. A tag like `win-v0.1.0` also publishes a
+# Builds and tests Tinycast for Windows. A tag like `win-v0.1.0` also publishes a
 # GitHub release with the portable executable.
 on:
   push:
     branches: [main, windows]
-    paths:
-      - "windows/**"
-      - ".github/workflows/windows.yml"
     tags: ["win-v*"]
   pull_request:
-    paths:
-      - "windows/**"
-      - ".github/workflows/windows.yml"
   workflow_dispatch:
 
 permissions:
@@ -21,22 +15,17 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: windows
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: windows
       - uses: actions/setup-node@v4
         with:
           node-version: 20
       - name: Test the extension runtime
-        working-directory: windows/runtime
+        working-directory: runtime
         run: |
           npm ci
           npm test
@@ -63,13 +52,13 @@ jobs:
         with:
           name: Tinycast-windows-x64
           path: |
-            windows/Tinycast-windows-x64.zip
-            windows/Tinycast-Setup-*.exe
+            Tinycast-windows-x64.zip
+            Tinycast-Setup-*.exe
       - name: Release
         if: startsWith(github.ref, 'refs/tags/win-v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            windows/Tinycast-windows-x64.zip
-            windows/Tinycast-Setup-*.exe
+            Tinycast-windows-x64.zip
+            Tinycast-Setup-*.exe
           generate_release_notes: true
