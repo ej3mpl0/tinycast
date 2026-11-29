@@ -294,6 +294,7 @@ static ES: &[(&str, &str)] = &[
     ("Restart Required", "Se requiere reiniciar"),
     ("Moved to Top", "Movido arriba"),
     ("now", "ahora"),
+    ("Use Answer as Query", "Usar resultado como búsqueda"),
     ("Expression", "Expresión"),
     ("Result", "Resultado"),
     ("Kilometers", "Kilómetros"),

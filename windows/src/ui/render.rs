@@ -770,7 +770,9 @@ impl TinycastApp {
             clicks.push(Click::ToggleMenu);
         }
         right = actions_rect.left() - spacing::SM;
-        painter.vline(right, (cy - 9.0)..=(cy + 9.0), Stroke::new(1.0, palette.separator));
+        if !row.actions.is_empty() {
+            painter.vline(right, (cy - 9.0)..=(cy + 9.0), Stroke::new(1.0, palette.separator));
+        }
         right -= spacing::SM;
 
         if let Some(primary) = row.actions.first() {
@@ -906,5 +908,10 @@ fn paint_calc_card(painter: &egui::Painter, r: Rect, calc: &crate::features::cal
     let source = calc.source_label.as_deref().map(crate::i18n::tr_owned);
     let target = calc.target_label.as_deref().map(crate::i18n::tr_owned);
     column(left, &calc.expression, &source, 17.0, palette.text_secondary);
-    column(right, &calc.display, &target, 22.0, palette.text_primary);
+    if calc.is_error {
+        let g = elided(painter, &calc.display, FontId::proportional(13.5), palette.text_tertiary, right.width() - 40.0);
+        painter.galley(right.center() - g.size() / 2.0, g, palette.text_tertiary);
+    } else {
+        column(right, &calc.display, &target, 22.0, palette.text_primary);
+    }
 }

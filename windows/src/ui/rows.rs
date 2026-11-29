@@ -203,8 +203,14 @@ impl TinycastApp {
         let ctx = CalcContext { rates, local_currency: &self.local_currency, format: self.number_format };
         if let Some(result) = calculator::evaluate(&query, &ctx) {
             let mut row = Row::new("calc", result.display.clone(), IconSpec::Glyph('\u{E8EF}', crate::features::catalog::Tint::Orange));
-            row.actions.push(Action::new(tr("Copy Answer"), Some(Chord::plain(Key::Enter)), Act::CopyText(result.copy_text.clone())));
-            row.actions.push(Action::new(tr("Paste Answer"), Some(Chord::ctrl(Key::Enter)), Act::PasteText(result.copy_text.clone())));
+            // An error card ("No exchange rate for XYZ.") is a message, not an answer to copy.
+            if !result.is_error {
+                row.actions.push(Action::new(tr("Copy Answer"), Some(Chord::plain(Key::Enter)), Act::CopyText(result.copy_text.clone())));
+                row.actions.push(Action::new(tr("Paste Answer"), Some(Chord::ctrl(Key::Enter)), Act::PasteText(result.copy_text.clone())));
+                if result.can_chain {
+                    row.actions.push(Action::new(tr("Use Answer as Query"), Some(Chord::ctrl_shift(Key::Enter)), Act::SetQuery(result.copy_text.clone())));
+                }
+            }
             row.calc = Some(result);
             rows.push(row);
         }
