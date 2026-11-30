@@ -1,14 +1,14 @@
 ; Tinycast for Windows: per-user installer (no admin rights needed).
 ;
 ;   iscc installer\tinycast.iss                       (uses target\release\tinycast.exe)
-;   iscc /DSourceExe=path\to\tinycast.exe /DAppVersion=0.1.0 installer\tinycast.iss
+;   iscc /DSourceExe=path\to\tinycast.exe /DAppVersion=0.1.1 installer\tinycast.iss
 ;
 ; Installs to %LOCALAPPDATA%\Programs\Tinycast, adds a Start menu entry and the "Installed apps"
 ; entry with an uninstaller. Launch at login is the app's own setting (`launch_at_login` in its
 ; settings file, on by default); uninstalling removes it.
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.1.1"
 #endif
 #ifndef SourceExe
   #define SourceExe "..\target\release\tinycast.exe"
