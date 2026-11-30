@@ -139,6 +139,8 @@ pub struct TinycastApp {
     visible: bool,
     hud_until: Option<Instant>,
     hidden_at: Option<Instant>,
+    /// Set when an action closed the palette: the next summon starts from an empty root search.
+    pop_on_show: bool,
     force_expanded: bool,
     was_focused: bool,
     hover_armed: bool,
@@ -233,6 +235,7 @@ impl TinycastApp {
             visible: false,
             hud_until: None,
             hidden_at: None,
+            pop_on_show: false,
             force_expanded: false,
             was_focused: false,
             hover_armed: false,
@@ -710,10 +713,11 @@ impl TinycastApp {
         self.show_generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.hud_until = None;
         self.target = self.sanitize_target(target);
-        let pop_to_root = self
+        let timed_out = self
             .hidden_at
             .map(|at| at.elapsed() > Duration::from_secs(self.config.general.pop_to_root_seconds))
             .unwrap_or(true);
+        let pop_to_root = std::mem::take(&mut self.pop_on_show) || timed_out;
         if pop_to_root {
             self.stop_extension();
             self.ext.form = None;
@@ -951,7 +955,18 @@ impl TinycastApp {
         self.show_hud(tr("Copied to Clipboard").to_string(), true);
     }
 
+    /// Runs a row action. One that finishes the errand closes the palette, and the next summon
+    /// then starts from an empty search, as in Raycast; closing it with Esc, the hotkey or a
+    /// click elsewhere keeps the search for `pop_to_root_seconds` instead.
     pub fn run_act(&mut self, act: Act, entry_id: Option<String>) {
+        let was_visible = self.visible;
+        self.perform_act(act, entry_id);
+        if was_visible && !self.visible {
+            self.pop_on_show = true;
+        }
+    }
+
+    fn perform_act(&mut self, act: Act, entry_id: Option<String>) {
         match act {
             Act::OpenEntry(index) => self.open_entry(index, entry_id),
             Act::RunAsAdmin(index) => {

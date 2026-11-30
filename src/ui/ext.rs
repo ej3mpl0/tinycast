@@ -174,6 +174,16 @@ impl TinycastApp {
         }
     }
 
+    /// `closeMainWindow` and `showHUD`: the extension finished its errand, so the next summon
+    /// starts from an empty root search, unless it asked to stay (`PopToRootType.Suspended`).
+    fn close_for_extension(&mut self, options: Value) {
+        let suspended = options.get("popToRootType").and_then(|v| v.as_str()) == Some("suspended");
+        if self.visible && !suspended {
+            self.pop_on_show = true;
+        }
+        self.hide();
+    }
+
     pub(super) fn open_preferences_form(&mut self, ext_index: usize, command: Option<String>, launch_after: Option<String>) {
         let Some(ext) = self.ext.installed.get(ext_index) else { return };
         let mut prefs = ext.manifest.preferences.clone();
@@ -375,6 +385,9 @@ impl TinycastApp {
             ("clipboard", "paste") => {
                 let content = arg(&args, 0);
                 self.settle_now(call, Ok(Value::Null));
+                if self.visible {
+                    self.pop_on_show = true;
+                }
                 match content.get("file").and_then(|f| f.as_str()).map(std::path::PathBuf::from) {
                     Some(file) => self.paste_into_target(move || platform::clipboard::set_files(&[file])),
                     None => {
@@ -434,7 +447,7 @@ impl TinycastApp {
             ("feedback", "showHUD") => {
                 let title = arg(&args, 0).as_str().unwrap_or("").to_string();
                 self.settle_now(call, Ok(Value::Null));
-                self.hide();
+                self.close_for_extension(arg(&args, 1));
                 if !title.is_empty() {
                     self.show_hud(title, true);
                 }
@@ -460,7 +473,7 @@ impl TinycastApp {
             }
             ("window", "close") => {
                 self.settle_now(call, Ok(Value::Null));
-                self.hide();
+                self.close_for_extension(arg(&args, 0));
             }
             ("window", "popToRoot") => {
                 self.settle_now(call, Ok(Value::Null));

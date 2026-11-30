@@ -312,7 +312,8 @@ pub const TEMPLATE: &str = r#"# Tinycast settings
 hotkey = "Alt+Space"          # opens and closes the palette
 launch_at_login = true
 language = "auto"             # auto | en | es
-pop_to_root_seconds = 90      # after closing, how long the last search is kept
+pop_to_root_seconds = 90      # closed with Esc or a click away: how long the search is kept
+                              # (opening, pasting or copying something always clears it)
 search_sensitivity = "medium" # low | medium | high
 hide_on_blur = true           # close the palette when another window is activated
 
